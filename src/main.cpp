@@ -52,22 +52,11 @@ static void onBeforeBleStart() {
 }
 
 static void onBleStopped() {
-  const size_t need = (size_t)W * H * 2 + 8192;
-  if (ESP.getMaxAllocHeap() >= need) {
-    aux.setColorDepth(16);
-    if (aux.createSprite(W, H) == nullptr) {
-      Serial.println("[WARN] aux gagal dibuat ulang pasca-BLE");
-    }
-  } else {
-    Serial.printf("[WARN] RAM ketat (maxAlloc=%lu), aux tetap nonaktif\n",
-                  (unsigned long)ESP.getMaxAllocHeap());
-  }
-  mode1::cachedF0 = -1;
-  mode1::cachedF1 = -1;
-  mode3::invalidateCardCache();
-  if (mode == 2) mode2::enter(millis());
-  if (mode == 1) mode1::lastT = 0;
-  forceRedraw = true;
+  // Controller BLE tetap aktif setelah advertising berhenti, jadi restart agar dingin
+  Serial.println("[BLE] OFF -> restart");
+  while (digitalRead(PIN_BTN_INT) == LOW) delay(10);  // tunggu tombol dilepas
+  delay(200);
+  ESP.restart();
 }
 
 static void onGetBattery(int& batMv, int& batPct) {
@@ -215,6 +204,12 @@ void setup() {
 }
 
 void loop() {
+  static uint32_t tTemp = 0;
+  if (millis() - tTemp >= 10000) {
+  tTemp = millis();
+  Serial.printf("[TEMP] %.1f C\n", temperatureRead());
+  }
+
   const uint32_t now = millis();
   handle(button.poll(now), now);
   ble::update();
