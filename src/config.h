@@ -51,4 +51,4 @@ constexpr uint32_t BOOT_MS        = 2400;   // lama sapaan "Ohayou!"
 // ===================== BLE UPLOAD (BURST MODE) =====================
 constexpr const char* BLE_DEVICE_NAME = "MiniDesk-C3"; // wajib diawali "MiniDesk" (cocok filter web)
 constexpr size_t      MAX_JPG_BYTES   = 24576;         // maks 24 KB per foto
-constexpr size_t      MAX_CARD_JSON   = 1536;          // maks 1.5 KB per kartu
+constexpr size_t      MAX_CARD_JSON   = 3072;          // maks 3 KB per kartu (UTF-8 Jepang/Korea)

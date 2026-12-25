@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "gfx.h"
+#include "text.h"
 #include "mode1.h"
 
 namespace mode3 {
@@ -48,42 +49,30 @@ inline void closeAll() {
 }
 inline void nextCard() { slot = (slot + 1) % 3; closeAll(); }
 
+// Pembungkus ke text.h; y = titik tengah baris
 inline std::vector<std::string> wrap(const std::string &text, int maxW, const lgfx::IFont *f) {
-  canvas.setFont(f);
-  std::vector<std::string> out;
-  std::string ln, w;
-  for (size_t i = 0; i <= text.size(); i++) {
-    const char ch = i < text.size() ? text[i] : '\n';
-    if (ch == '\r') continue;
-    if (ch != ' ' && ch != '\n') {
-      w += ch;
-      // Kata tanpa spasi yang lebih lebar dari kartu dipotong per karakter
-      if (w.size() > 1 && canvas.textWidth(w.c_str()) > maxW) {
-        if (!ln.empty()) { out.push_back(ln); ln.clear(); }
-        out.push_back(w.substr(0, w.size() - 1));
-        w.erase(0, w.size() - 1);
-      }
-      continue;
-    }
-    const std::string t = ln.empty() ? w : ln + " " + w;
-    if (!ln.empty() && canvas.textWidth(t.c_str()) > maxW) { out.push_back(ln); ln = w; }
-    else ln = t;
-    w.clear();
-    if (ch == '\n') { out.push_back(ln); ln.clear(); }
-  }
-  return out;
+  txt::begin();
+  return txt::wrap(&canvas, text, maxW, f);
+}
+
+inline void ctext(const std::string &str, int x, int y, const lgfx::IFont *f, uint16_t col,
+                  textdatum_t d = textdatum_t::middle_center) {
+  txt::begin();
+  if (str.empty()) return;
+  int w = txt::width(gBuf, str, f);
+  if (d == textdatum_t::middle_center) x -= w / 2;
+  else if (d == textdatum_t::middle_right) x -= w;
+  txt::run(gBuf, str, x, y + (f == &txt::mont15 ? 5 : 4), f, col, true);
 }
 
 // Potong teks satu baris agar tidak keluar dari kartu
-inline std::string fit(std::string s, int maxW, const lgfx::IFont *f) {
-  canvas.setFont(f);
-  if (canvas.textWidth(s.c_str()) <= maxW) return s;
-  while (!s.empty() && canvas.textWidth((s + "..").c_str()) > maxW) s.pop_back();
-  return s + "..";
+inline std::string fit(const std::string &s, int maxW, const lgfx::IFont *f) {
+  txt::begin();
+  return txt::fit(&canvas, s, maxW, f);
 }
 
 inline void rebuildLetter(const Card &k) {
-  letter = wrap(k.body, 104, &fonts::Font2);
+  letter = wrap(k.body, 104, &txt::mont11);
   if (!k.from.empty()) { letter.push_back(""); letter.push_back("- " + k.from); }
 }
 
@@ -132,14 +121,14 @@ inline void drawPartyStatic(const Card &k) {
   for (int i = 0; i < 8; i++)
     if (D[i][2] == 0) star(D[i][0], D[i][1], 4, PCOL[i % 3]);
     else heart(D[i][0], D[i][1], 3.5f, C::HEART);
-  auto tl = wrap(k.title, 112, &fonts::FreeSans9pt7b);
+  auto tl = wrap(k.title, 112, &txt::mont15);
   const int y0 = tl.size() > 1 ? 50 : 62;
   for (size_t i = 0; i < tl.size() && i < 2; i++)
-    stext(tl[i].c_str(), CX, y0 + i * 21, &fonts::FreeSans9pt7b, C::CREAM);
-  auto bl = wrap(k.body, 112, &fonts::Font2);
+    ctext(tl[i], CX, y0 + i * 20, &txt::mont15, C::CREAM);
+  auto bl = wrap(k.body, 112, &txt::mont12);
   for (size_t i = 0; i < bl.size() && i < 4; i++)
-    stext(bl[i].c_str(), CX, 96 + i * 13, &fonts::Font2, C::CREAM);
-  if (!k.from.empty()) stext(fit("- " + k.from, 112, &fonts::Font2).c_str(), CX, 149, &fonts::Font2, C::CREAM);
+    ctext(bl[i], CX, 93 + i * 14, &txt::mont12, C::CREAM);
+  if (!k.from.empty()) ctext(fit("- " + k.from, 112, &txt::mont11), CX, 150, &txt::mont11, C::CREAM);
 }
 
 inline void drawQuoteStatic(const Card &k) {
@@ -150,23 +139,23 @@ inline void drawQuoteStatic(const Card &k) {
     circle(x, 31, 4.5f, C::HIJAB_L);
     curve(x - 3, 31, x - 3, 22, x + 3, 19, 1.4f, C::HIJAB_L);
   }
-  auto l = wrap(k.body, 112, &fonts::Font2);
+  auto l = wrap(k.body, 112, &txt::mont12);
   for (size_t i = 0; i < l.size() && i < 4; i++)
-    stext(l[i].c_str(), CX, 52 + i * 15, &fonts::Font2, C::CREAM);
-  if (!k.from.empty()) stext(fit("- " + k.from, 112, &fonts::Font2).c_str(), CX, 116, &fonts::Font2, C::SAGE);
+    ctext(l[i], CX, 52 + i * 15, &txt::mont12, C::CREAM);
+  if (!k.from.empty()) ctext(fit("- " + k.from, 112, &txt::mont11), CX, 116, &txt::mont11, C::SAGE);
 }
 
 inline void drawLetterStatic(const Card &k, int page) {
   gBuf->fillScreen(C::BG);
   box(5, 5, 118, 150, 6, 1.5f, C::LINE, C::PAPER);
-  stext(fit(k.title, 91, &fonts::Font2).c_str(), 13, 16, &fonts::Font2, C::LINE, textdatum_t::middle_left);
+  ctext(fit(k.title, 91, &txt::mont12), 13, 16, &txt::mont12, C::LINE, textdatum_t::middle_left);
   heart(112, 16, 4.5f, C::WAX);
   gBuf->fillRect(12, 26, 104, 1, C::LINE);
   for (int i = 0; i < LETTER_LINES && page * LETTER_LINES + i < (int)letter.size(); i++)
-    stext(letter[page * LETTER_LINES + i].c_str(), 13, 37 + i * 13, &fonts::Font2, C::LINE, textdatum_t::middle_left);
+    ctext(letter[page * LETTER_LINES + i], 13, 36 + i * 13, &txt::mont11, C::LINE, textdatum_t::middle_left);
   char buf[16];
   snprintf(buf, sizeof(buf), "%d/%d", page + 1, pageCount());
-  stext(buf, 116, 146, &fonts::Font2, C::LINE, textdatum_t::middle_right);
+  ctext(buf, 116, 147, &txt::mont11, C::LINE, textdatum_t::middle_right);
 }
 
 inline void blitCard(const Card &k, int page) {
@@ -433,7 +422,7 @@ inline void drawEnv(float e, float sealR, float paperT, const char *label = null
     circle(64, tip, sealR, C::WAX);
     heart(64, tip - .8f, sealR * .5f, C::EAR);
   }
-  if (label) stext(label, CX, 144, &fonts::Font2, C::CREAM);
+  if (label) ctext(label, CX, 144, &txt::mont12, C::CREAM);
 }
 
 // ---------- Kontrol ----------
@@ -468,11 +457,11 @@ inline void frame(uint32_t now) {
     if (k.type == PARTY) {
       canvas.fillScreen(C::BG);
       drawGift(0, 0, 0);
-      stext("Buka Kado!", CX, 144, &fonts::Font2, C::CREAM);
+      ctext("Buka Kado!", CX, 144, &txt::mont12, C::CREAM);
     } else if (k.type == QUOTE) {
       canvas.fillScreen(C::Q_BG);
       flowerScene(1, sinf(now / 1100.0f), true);
-      stext(fit(k.title, 118, &fonts::Font2).c_str(), CX, 14, &fonts::Font2, C::CREAM);
+      ctext(fit(k.title, 118, &txt::mont12), CX, 14, &txt::mont12, C::CREAM);
     } else drawEnv(0, 7, 0, "Buka Surat");
   } else if (c.phase == OPENING) {
     if (k.type == PARTY)      giftOpening(ms, k);

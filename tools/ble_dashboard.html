@@ -630,7 +630,7 @@
     <section id="paneCard" class="panel" role="tabpanel" aria-labelledby="tabCard" data-pane="card">
       <div class="panel-head">
         <h2>Kartu Mode 3</h2>
-        <p class="hint">Maksimal 1500 byte JSON</p>
+        <p class="hint">Maksimal 3000 byte JSON</p>
       </div>
 
       <div class="card-slot-row" role="group" aria-label="Pilih jenis kartu">
@@ -692,7 +692,7 @@
       const CARD_UUID   = "7a100004-b5a3-f393-e0a9-e50e24dcca9e";
       const STATUS_UUID = "7a100005-b5a3-f393-e0a9-e50e24dcca9e";
       const MAX_JPG_BYTES = 24576;
-      const MAX_CARD_JSON = 1500;
+      const MAX_CARD_JSON = 3000;
       const CHUNK_SIZE = 180;
 
       const DEFAULT_CARDS = [
@@ -777,43 +777,63 @@
         if (aborted) throw abortError();
       }
 
-      /* Lebar glyph (px) ASCII 0x20.. dari LovyanGFX, dipakai meniru wrap() firmware */
-      const W_FONT2 = [6,3,4,9,8,9,9,3,7,7,8,6,3,6,5,7,8,8,8,8,8,8,8,8,8,8,3,3,6,6,6,8,9,8,8,8,8,8,8,8,8,4,8,8,7,10,8,8,8,8,8,8,8,8,8,10,8,8,8,4,7,4,7,9,5,7,7,7,7,7,6,7,7,4,5,6,4,8,7,8,7,8,6,6,5,7,8,8,6,7,7,5,3,5,8];
-      const W_SANS9 = [5,6,6,10,10,16,12,4,6,6,7,11,5,6,5,5,10,10,10,10,10,10,10,10,10,10,5,5,11,11,11,10,18,12,12,13,13,11,11,14,13,5,10,12,10,15,13,14,12,14,13,12,11,13,12,17,12,12,11,5,5,5,8,10,5,10,10,9,10,10,5,10,10,4,4,9,4,15,10,10,10,10,6,9,5,10,9,13,9,9,9,6,4,6,9];
+      /* Lebar glyph (px) ASCII 0x20-0x7E, sama dengan font di firmware */
+      const W_MONT11 = [4,3,4,8,7,9,8,2,4,4,4,6,2,4,2,4,7,4,6,6,7,6,7,7,7,7,2,2,6,6,6,6,11,8,8,8,9,7,7,8,9,3,6,8,7,10,9,9,8,9,8,7,6,9,8,12,7,7,7,4,4,4,6,6,7,7,8,6,8,7,4,8,7,3,3,7,3,12,7,7,8,8,5,6,5,7,6,10,6,6,6,4,3,4,6];
+      const W_MONT12 = [4,3,5,8,7,10,8,3,4,4,5,7,3,5,3,4,8,4,7,7,8,7,7,7,8,7,3,3,7,7,7,7,12,9,9,9,10,8,8,9,10,4,6,9,7,11,10,10,9,10,9,7,7,9,9,14,8,8,8,4,4,4,7,6,7,7,8,7,8,7,4,8,8,3,3,7,3,13,8,8,8,8,5,6,5,8,7,11,7,7,6,4,4,4,7];
+      const W_MONT15 = [5,4,6,11,9,13,10,3,5,5,6,9,3,6,3,5,10,6,9,9,10,9,9,9,10,9,3,3,9,9,9,9,16,11,11,11,12,10,10,12,12,5,8,11,9,14,12,13,11,13,11,9,9,12,11,17,10,10,10,5,5,5,9,8,9,9,10,9,10,9,5,10,10,4,4,9,4,16,10,10,10,10,6,8,6,10,8,13,8,8,8,5,4,5,9];
       const CARD_RULES = [
-        { title: 20, body: 64,   titleW: 112, titleLines: 2, titleFont: W_SANS9, bodyW: 112, bodyLines: 4 },
-        { title: 14, body: 70,   titleW: 118, titleLines: 1, titleFont: W_FONT2, bodyW: 112, bodyLines: 4 },
-        { title: 12, body: 1000, titleW: 91,  titleLines: 1, titleFont: W_FONT2, bodyW: 104, bodyLines: Infinity }
+        { title: 24, body: 70,   titleW: 112, titleLines: 2, titleFont: W_MONT15, bodyW: 112, bodyLines: 4, bodyFont: W_MONT12 },
+        { title: 20, body: 80,   titleW: 112, titleLines: 1, titleFont: W_MONT12, bodyW: 112, bodyLines: 4, bodyFont: W_MONT12 },
+        { title: 16, body: 1000, titleW: 91,  titleLines: 1, titleFont: W_MONT12, bodyW: 104, bodyLines: Infinity, bodyFont: W_MONT11 }
       ];
-      const FROM_MAX = 13;
+      const FROM_MAX = 16;
+
+      const isJapanese = (c) => (c >= 0x3000 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xFF00 && c <= 0xFFEF);
+      const CLOSING = "\u3001\u3002\uFF01\uFF1F\uFF0C\uFF0E\u300D\u300F\uFF09\u30FC";
 
       function textWidth(text, widths) {
         let w = 0;
-        for (const ch of text) w += widths[ch.charCodeAt(0) - 32] || 0;
+        for (const ch of text) {
+          const c = ch.codePointAt(0);
+          w += c < 0x80 ? (widths[c - 32] || 0) : 12; // Jepang/Korea 12 px
+        }
         return w;
       }
 
+      /* Meniru txt::wrap() di src/text.h */
       function wrapLines(text, maxW, widths) {
         const out = [];
-        let line = "", word = "";
-        for (let i = 0; i <= text.length; i++) {
-          const ch = i < text.length ? text[i] : "\n";
-          if (ch === "\r") continue;
-          if (ch !== " " && ch !== "\n") {
-            word += ch;
-            if (word.length > 1 && textWidth(word, widths) > maxW) {
-              if (line) { out.push(line); line = ""; }
-              out.push(word.slice(0, -1));
-              word = word.slice(-1);
-            }
-            continue;
+        let line = "", word = "", space = false;
+        const put = () => {
+          if (!word) return;
+          let next = line ? line + (space ? " " : "") + word : word;
+          if (line && textWidth(next, widths) > maxW) { out.push(line); next = word; }
+          while (textWidth(next, widths) > maxW) {
+            const head = Array.from(next);
+            while (head.length && textWidth(head.join(""), widths) > maxW) head.pop();
+            if (!head.length) break;
+            const h = head.join("");
+            out.push(h);
+            next = next.slice(h.length);
           }
-          const next = line ? line + " " + word : word;
-          if (line && textWidth(next, widths) > maxW) { out.push(line); line = word; }
-          else line = next;
+          line = next;
           word = "";
-          if (ch === "\n") { out.push(line); line = ""; }
+          space = false;
+        };
+        const chars = Array.from(text);
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          if (ch === "\n") { put(); out.push(line); line = ""; space = false; }
+          else if (ch === " " || ch === "\u3000") { put(); space = true; }
+          else if (isJapanese(ch.codePointAt(0))) {
+            put();
+            word = ch;
+            while (i + 1 < chars.length && CLOSING.includes(chars[i + 1])) word += chars[++i];
+            put();
+          } else if (ch !== "\r") word += ch;
         }
+        put();
+        if (line) out.push(line);
         while (out.length && out[out.length - 1] === "") out.pop();
         return out;
       }
@@ -837,8 +857,8 @@
       function cardLayout() {
         const r = CARD_RULES[activeCardSlot];
         const titleLines = wrapLines(cardTitle.value.trim(), r.titleW, r.titleFont).length;
-        const bodyLines = wrapLines(cardBody.value, r.bodyW, W_FONT2).length;
-        const fromOk = !cardFrom.value.trim() || textWidth("- " + cardFrom.value.trim(), W_FONT2) <= 112;
+        const bodyLines = wrapLines(cardBody.value, r.bodyW, r.bodyFont).length;
+        const fromOk = !cardFrom.value.trim() || textWidth("- " + cardFrom.value.trim(), W_MONT11) <= 112;
         const fits = titleLines <= r.titleLines && bodyLines <= r.bodyLines && fromOk;
         return { r, titleLines, bodyLines, fromOk, fits };
       }
@@ -1173,7 +1193,7 @@
         if (titleLines > r.titleLines) warns.push("Judul terlalu panjang.");
         if (bodyLines > r.bodyLines) warns.push("Isi melebihi jumlah baris kartu.");
         if (!fromOk) warns.push("Nama pengirim terlalu panjang.");
-        const bad = (cardTitle.value + cardBody.value + cardFrom.value).match(/[^\x20-\x7E\r\n]/gu);
+        const bad = (cardTitle.value + cardBody.value + cardFrom.value).match(/[^\x20-\x7E\r\n\u3000-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7A3\uFF00-\uFFEF]/gu);
         if (bad) warns.push(`Tidak akan tampil di layar: ${[...new Set(bad)].slice(0, 8).join(" ")}`);
         $("cardWarn").textContent = warns.join(" ");
         jsonBytes.style.color = sz <= MAX_CARD_JSON && fits ? "var(--muted)" : "#f08a86";
