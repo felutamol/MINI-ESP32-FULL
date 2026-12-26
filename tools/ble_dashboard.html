@@ -757,6 +757,8 @@
       let lastJpgBytes = null;
 
       let connecting = false;
+      let cardRx = null;             // potongan kartu yang sedang diterima
+      const dirtyCards = new Set();  // slot yang diedit tapi belum disimpan
       let aborted = false;      // pengguna menekan Batal
       let committing = false;   // END/CEND sudah dikirim, tidak bisa dibatalkan
       let gattChain = Promise.resolve(); // Web Bluetooth hanya boleh 1 operasi GATT sekaligus
@@ -951,7 +953,13 @@
       }
 
       function onStatusNotify(e) {
-        const raw = dec.decode(e.target.value);
+        const v = e.target.value;
+        const bytes = v.buffer ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
+        if (bytes[0] === 0x01) { // potongan isi kartu
+          if (cardRx) cardRx.push(...bytes.subarray(1));
+          return;
+        }
+        const raw = dec.decode(v);
         try {
           const data = JSON.parse(raw);
           if (typeof data.pct === "number") {
@@ -966,6 +974,36 @@
           }
         } catch {
           addLog(`Notif: ${raw}`);
+        }
+      }
+
+      /* Ambil isi 3 kartu dari perangkat agar form sama dengan yang tersimpan */
+      async function syncCards() {
+        if (!connected || busy) return;
+        busy = true;
+        syncButtons();
+        let loaded = 0;
+        try {
+          for (let slot = 0; slot < 3; slot++) {
+            cardRx = [];
+            const head = waitAck(`card:${slot}:`, 3000);
+            head.catch(() => {});
+            await writeCmd(`GET_CARD:${slot}`);
+            const size = Number((await head).split(":")[2]);
+            await waitAck(`card_end:${slot}`, 6000);
+            if (cardRx.length !== size) throw new Error(`data kartu ${slot} tidak lengkap`);
+            const card = JSON.parse(dec.decode(new Uint8Array(cardRx)));
+            if (!dirtyCards.has(slot)) cardDrafts[slot] = { t: card.t, b: card.b, f: card.f };
+            loaded++;
+          }
+          showToast("Isi kartu dimuat dari perangkat");
+        } catch (err) {
+          addLog(`Gagal membaca kartu: ${err.message}`, "warn");
+        } finally {
+          cardRx = null;
+          busy = false;
+          if (loaded) loadCardDraft(activeCardSlot);
+          syncButtons();
         }
       }
 
@@ -1025,6 +1063,7 @@
           syncButtons();
           if (failed) statusDot.className = "status-dot error";
         }
+        if (!failed) await syncCards();
       }
 
       async function writeCmd(str) {
@@ -1225,6 +1264,7 @@
       [cardTitle, cardBody, cardFrom].forEach((el) => {
         el.addEventListener("input", () => {
           normalizeField(el);
+          dirtyCards.add(activeCardSlot);
           saveCurrentCardDraft();
           updateCardCounters();
         });
@@ -1328,6 +1368,7 @@
           committing = true;
           await writeCmd("CEND");
           await pOk;
+          dirtyCards.delete(activeCardSlot);
           showToast(`Kartu slot ${activeCardSlot} diperbarui`);
         } catch (err) {
           if (aborted) {
@@ -1354,6 +1395,7 @@
           const pRst = waitAck("cards_rst");
           await writeCmd("RST_CARDS");
           await pRst;
+          dirtyCards.clear();
           cardDrafts = DEFAULT_CARDS.map((c) => ({ ...c }));
           loadCardDraft(activeCardSlot);
           showToast("Semua kartu direset ke default");

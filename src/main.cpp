@@ -39,6 +39,14 @@ static void onCardUpdated(int slot, const std::string& title,
                 slot, title.c_str(), from.c_str());
 }
 
+static bool onGetCard(int slot, std::string& title, std::string& body, std::string& from) {
+  if (slot < 0 || slot > 2) return false;
+  title = mode3::cards[slot].title;
+  body  = mode3::cards[slot].body;
+  from  = mode3::cards[slot].from;
+  return true;
+}
+
 static void onResetCards() {
   mode3::resetCards();
   forceRedraw = true;
@@ -196,6 +204,7 @@ void setup() {
   bleCb.onBeforeBleStart = onBeforeBleStart;
   bleCb.onGetBattery     = onGetBattery;
   bleCb.onBleStopped     = onBleStopped;
+  bleCb.onGetCard        = onGetCard;
   ble::init(bleCb);
   ble::loadSavedCards();
 

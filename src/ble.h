@@ -30,6 +30,7 @@ struct Callbacks {
   void (*onBeforeBleStart)() = nullptr;
   void (*onGetBattery)(int& batMv, int& batPct) = nullptr;
   void (*onBleStopped)() = nullptr;
+  bool (*onGetCard)(int slot, std::string& title, std::string& body, std::string& from) = nullptr;
 };
 
 static Callbacks cb;
@@ -69,6 +70,18 @@ static uint8_t* cardBuf = nullptr;
 static volatile bool   cardAccepting = false;
 static volatile size_t cardExpected = 0;
 static volatile size_t cardReceived = 0;
+
+// Kirim isi kartu ke web: potongan notify berawalan byte 0x01
+static std::string txData;
+static size_t      txPos = 0;
+static int         txSlot = -1;
+static uint32_t    txAt = 0;
+
+static void cancelTx() {
+  std::string().swap(txData);
+  txPos = 0;
+  txSlot = -1;
+}
 
 inline bool isActive() { return active; }
 inline bool isTransferring() { return photoAccepting || cardAccepting; }
@@ -341,6 +354,66 @@ static void ensureBleInit() {
                 (unsigned long)ESP.getMaxAllocHeap());
 }
 
+static void appendJsonString(std::string& out, const std::string& s) {
+  out += '"';
+  for (char ch : s) {
+    if (ch == '"' || ch == '\\') { out += '\\'; out += ch; }
+    else if (ch == '\n') out += "\\n";
+    else if (ch == '\t') out += "\\t";
+    else if ((uint8_t)ch >= 0x20) out += ch;
+  }
+  out += '"';
+}
+
+static void startCardTx(int slot) {
+  std::string t, b, f;
+  if (!cb.onGetCard || !cb.onGetCard(slot, t, b, f)) { notifyAck("err_slot"); return; }
+  cancelTx();
+  txData.reserve(t.size() + b.size() + f.size() + 64);
+  txData = "{\"t\":";
+  appendJsonString(txData, t);
+  txData += ",\"b\":";
+  appendJsonString(txData, b);
+  txData += ",\"f\":";
+  appendJsonString(txData, f);
+  txData += '}';
+  txSlot = slot;
+  txAt = millis();
+  char ev[24];
+  snprintf(ev, sizeof(ev), "card:%d:%u", slot, (unsigned)txData.size());
+  notifyAck(ev);
+}
+
+// Satu potongan tiap 20 ms agar antrean notify tidak penuh
+static void pumpCardTx() {
+  if (txSlot < 0) return;
+  if (!connected) { cancelTx(); return; }
+  if (millis() - txAt < 20) return;
+  txAt = millis();
+
+  if (txPos >= txData.size()) {
+    char ev[24];
+    snprintf(ev, sizeof(ev), "card_end:%d", txSlot);
+    cancelTx();
+    notifyAck(ev);
+    return;
+  }
+
+  std::vector<uint16_t> peers = pServer->getPeerDevices();
+  if (peers.empty()) { cancelTx(); return; }
+  const uint16_t mtu = pServer->getPeerMTU(peers[0]);
+  uint8_t buf[180];
+  size_t room = mtu > 23 ? (size_t)(mtu - 3) : 20;
+  if (room > sizeof(buf)) room = sizeof(buf);
+  size_t n = txData.size() - txPos;
+  if (n > room - 1) n = room - 1;
+  buf[0] = 0x01;
+  memcpy(buf + 1, txData.data() + txPos, n);
+  pStatus->setValue(buf, n + 1);
+  pStatus->notify();
+  txPos += n;
+}
+
 static void handleCmd(const char* cmd) {
   if (strncmp(cmd, "BEGIN:", 6) == 0) {
     int slot = -1;
@@ -492,7 +565,11 @@ static void handleCmd(const char* cmd) {
     if (cb.onResetCards) cb.onResetCards();
     notifyAck("cards_rst");
   }
+  else if (strncmp(cmd, "GET_CARD:", 9) == 0) {
+    startCardTx(atoi(cmd + 9));
+  }
   else if (strcmp(cmd, "ABORT") == 0) {
+    cancelTx();
     freeStaging();
     notifyAck("aborted");
   }
@@ -513,6 +590,7 @@ inline void init(const Callbacks& callbacks) {
 inline void stop() {
   if (!active) return;
   active = false;
+  cancelTx();
   freeStaging();
   connected = false;
   needAdvRestart = false;
@@ -582,6 +660,7 @@ inline void update() {
   }
   if (disconnectCleanupPending) {
     disconnectCleanupPending = false;
+    cancelTx();
     freeStaging();
   }
 
@@ -589,6 +668,7 @@ inline void update() {
   while (popCmd(cmd, sizeof(cmd))) {
     handleCmd(cmd);
   }
+  pumpCardTx();
 
   if (needAdvRestart && !connected && pServer && pServer->getConnectedCount() == 0) {
     if ((int32_t)(millis() - advRestartAt) >= 0) {
