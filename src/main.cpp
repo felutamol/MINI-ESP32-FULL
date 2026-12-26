@@ -1,6 +1,7 @@
 // Mini ESP32-C3: Mode 1 Chibi, Mode 2 Foto, Mode 3 Kartu
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <esp_sleep.h>
 #include "config.h"
 #include "lgfx_setup.hpp"
 #include "input.h"
@@ -52,11 +53,12 @@ static void onBeforeBleStart() {
 }
 
 static void onBleStopped() {
-  // Controller BLE tetap aktif setelah advertising berhenti, jadi restart agar dingin
-  Serial.println("[BLE] OFF -> restart");
+  Serial.println("[BLE] OFF -> reset penuh");
   while (digitalRead(PIN_BTN_INT) == LOW) delay(10);  // tunggu tombol dilepas
   delay(200);
-  ESP.restart();
+  NimBLEDevice::deinit(false);             // matikan stack dan controller BLE
+  esp_sleep_enable_timer_wakeup(200000);   // bangun lagi setelah 0,2 detik
+  esp_deep_sleep_start();                  // bangun = boot dari awal
 }
 
 static void onGetBattery(int& batMv, int& batPct) {
